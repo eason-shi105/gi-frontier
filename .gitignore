@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.env
+.secrets.local.txt
+output/
+
+# 搜狗冷却时间戳
+.sogou_stamp

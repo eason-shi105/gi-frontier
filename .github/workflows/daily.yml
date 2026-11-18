@@ -1,0 +1,30 @@
+name: 每日资讯更新
+
+on:
+  schedule:
+    # UTC 00:00 = 北京时间 08:00
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 采集 · 写稿 · 入库
+        env:
+          WB_ACCESS_KEY: ${{ secrets.WB_ACCESS_KEY }}
+          WB_INGEST_TOKEN: ${{ secrets.WB_INGEST_TOKEN }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: deepseek-chat
+          DAILY_TOTAL: "4"
+          DAILY_BARIATRIC: "1"
+          DAILY_CN: "2"
+        run: python -m pipeline.main
