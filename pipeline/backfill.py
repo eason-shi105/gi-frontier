@@ -41,6 +41,7 @@ BARIATRIC_OFFTOPIC = (
     "pregnancy", "gestation", "pregnan", "polycystic", "fertility",
     "pharmacotherapy", "semaglutide", "liraglutide", "tirzepatide",
     "glp-1", "glucagon-like", "psychosocial", "binge eating", "eating disorder",
+    "weight bias", "eating behavior", "eating behaviour", "food addiction",
     "non-alcoholic", "nonalcoholic", "masld", "nafld",
 )
 
@@ -59,14 +60,56 @@ BARIATRIC_REQUIRE = (
     "metabolic and bariatric", "masld", "type 2 diabetes",
 )
 
+# 三个方向通用的越界内容：基础研究/动物实验、纯肿瘤学(化疗/靶向/免疫/转移切除)、
+# 非外科干预(运动/营养/心理)、异物取出、质性研究、个案报道。
+GENERIC_OFFTOPIC = (
+    # 基础研究 / 动物实验（不用 "rat"：会误命中 operative/demonstration 等）
+    "mouse", "mice", "murine", "animal model", "in vitro", "in vivo",
+    "cell line", "xenograft", "cachexia", "mechanism", "pathway", "signaling",
+    "preclinical", "murine model",
+    # 纯肿瘤学 / 内科治疗
+    "chemotherapy", "chemoradiotherapy", "immunotherapy", "targeted therapy",
+    "sintilimab", "pembrolizumab", "nivolumab", "bevacizumab", "cetuximab",
+    "trastuzumab", "checkpoint", "anti-pd", "pd-l1", "metastasectomy",
+    "peritoneal metastase", "cytoreductive", "hipec",
+    # 非外科干预 / 心理行为
+    "exercise", "physical activity", "rehabilitation", "dietary",
+    "nutrition intervention", "psychosocial", "psychotherapy", "cognitive",
+    "qualitative", "lived experience", "interview",
+    "eating behavior", "eating behaviour", "weight bias", "food addiction",
+    "binge eating", "eating disorder",
+    # 其他与外科功能保留无关
+    "foreign body", "sewing needle", "case report", "case series",
+)
+
+# 胃癌 / 结直肠癌方向：标题必须落在「外科 + 功能保留/重建/保肛」语义内，
+# 否则会被纯肿瘤、内科、基础内容稀释。
+GI_REQUIRE = (
+    "surgery", "surgical", "gastrectomy", "resection", "anastomosis",
+    "reconstruction", "function-preserving", "function preserving",
+    "pylorus", "sphincter", "preservation", "preserving", "anterior resection",
+    "intersphincteric", "transanal", "tamis", "local excision",
+    "sentinel", "esophagogastrostomy", "double-tract", "double tract",
+    "deloyers", "watch and wait", "organ preservation", "stoma", "ileostomy",
+    "colostomy", "anastomotic leak", "low anterior resection", "laparoscopic",
+    "robotic", "postoperative",
+)
+
 
 def worth_writing(row):
-    if row.get("category") != "bariatric":
-        return True
     title = (row.get("title") or "").lower()
-    if any(word in title for word in BARIATRIC_OFFTOPIC):
+    # 三个方向都先排除通用越界内容
+    if any(word in title for word in GENERIC_OFFTOPIC):
         return False
-    return any(word in title for word in BARIATRIC_REQUIRE)
+
+    category = row.get("category")
+    if category == "bariatric":
+        if any(word in title for word in BARIATRIC_OFFTOPIC):
+            return False
+        return any(word in title for word in BARIATRIC_REQUIRE)
+
+    # 胃癌 / 结直肠癌：必须落在外科功能保留语义内
+    return any(word in title for word in GI_REQUIRE)
 
 
 def quotas(per_month):
