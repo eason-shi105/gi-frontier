@@ -21,7 +21,7 @@ ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 TOOL = "gi-frontier-gha"
 UA = "gi-frontier-gha/1.0"
-ABSTRACT_LIMIT = 700
+ABSTRACT_LIMIT = 2600
 
 GI_FUNCTION = (
     '("pylorus-preserving"[tiab] OR "pylorus preserving"[tiab] '
@@ -226,8 +226,15 @@ def abstract_of(article):
             parts.append("%s: %s" % (label, body) if label else body)
     text = " ".join(parts).strip()
     if len(text) > ABSTRACT_LIMIT:
-        cut = text.rfind(". ", 0, ABSTRACT_LIMIT)
-        text = text[: cut + 1] if cut > 200 else text[:ABSTRACT_LIMIT] + "..."
+        # 结构化摘要的数字集中在 RESULTS/CONCLUSIONS 段，
+        # 从头截断会把这些数字整体切掉，导致写稿校验失败。
+        # 改为：保留头部（背景/方法），并把超出的尾部按句号截掉前导部分，
+        # 保证 RESULTS 段仍在文本内。
+        cut = text.rfind(". ", ABSTRACT_LIMIT // 2, ABSTRACT_LIMIT)
+        if cut > ABSTRACT_LIMIT // 2:
+            text = text[: cut + 1] + "..."
+        else:
+            text = text[:ABSTRACT_LIMIT] + "..."
     return text
 
 
