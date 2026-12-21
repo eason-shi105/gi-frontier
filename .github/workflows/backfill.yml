@@ -1,0 +1,44 @@
+name: 历史回填
+
+# 手动触发：补齐某段时间因写稿校验失败而漏掉的资讯。
+# 用法：手动 dispatch，输入 from/to（YYYY-MM）与每月条数。
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "起始月（如 2026-12）"
+        required: true
+        default: "2026-12"
+      to:
+        description: "结束月（如 2026-12）"
+        required: true
+        default: "2026-12"
+      per_month:
+        description: "每月最多写几条"
+        required: false
+        default: "20"
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 回填历史资讯
+        env:
+          WB_ACCESS_KEY: ${{ secrets.WB_ACCESS_KEY }}
+          WB_INGEST_TOKEN: ${{ secrets.WB_INGEST_TOKEN }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: deepseek-chat
+        run: |
+          python -m pipeline.backfill \
+            --from "${{ inputs.from }}" \
+            --to "${{ inputs.to }}" \
+            --per-month "${{ inputs.per_month }}"
