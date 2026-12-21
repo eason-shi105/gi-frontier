@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import date, timedelta
 
 from . import config, db, domestic, fetch, write
 
@@ -19,25 +20,39 @@ def pick(candidates, existing, total, bariatric_quota, cn_quota=2):
 
     中文期刊的出版日期普遍偏早，纯按日期排会被国外新文章压掉，
     所以先给国内划出固定名额，剩下的才按日期取国际内容。
+
+    学会会议单列：CCHIO 这类标题没有病种，默认会被归到胃癌，
+    直接混进去会挤掉真正的胃癌文献，所以给它留一个固定位置。
     """
     fresh = [c for c in candidates if c["source_id"] not in existing and c.get("abstract")]
     # 同一天里，优先选媒体报道（真新闻）而不是论文，论文有预出版日期会长期占位
     fresh.sort(key=lambda r: (r.get("published_at") or "", 1 if r.get("is_news") else 0),
                reverse=True)
 
+    recent_cutoff = (date.today() - timedelta(days=30)).isoformat()
+    conferences = [r for r in fresh
+                   if r.get("source_type") == "conference"
+                   and (r.get("published_at") or "") >= recent_cutoff]
+
+    headline_conference = conferences[0] if (conferences and total > 2) else None
+    if headline_conference:
+        fresh = [r for r in fresh if r["source_id"] != headline_conference["source_id"]]
+
+    budget = total - 1 if headline_conference else total
+
     cn_pool = [r for r in fresh if r.get("region") == "cn"]
     intl_pool = [r for r in fresh if r.get("region") != "cn"]
 
-    cn_target = min(cn_quota, len(cn_pool), total)
-    intl_target = min(total - cn_target, len(intl_pool))
+    cn_target = min(cn_quota, len(cn_pool), budget)
+    intl_target = min(budget - cn_target, len(intl_pool))
     # 国际池不够时，把名额还给国内
-    cn_target = min(total - intl_target, len(cn_pool))
+    cn_target = min(budget - intl_target, len(cn_pool))
 
     chosen, used = [], set()
     state = {"bar": bariatric_quota}
     counts = {}
     # 单一分类不超过一半，否则一天可能全是减重，胃癌和结直肠被挤掉
-    cap = max(2, total // 2)
+    cap = max(2, budget // 2)
 
     def add(row):
         chosen.append(row)
@@ -71,10 +86,14 @@ def pick(candidates, existing, total, bariatric_quota, cn_quota=2):
     take(intl_pool, intl_target)
 
     # 任意一侧候选不足时补满，这一轮不再限分类
-    if len(chosen) < total:
-        take(cn_pool + intl_pool, total - len(chosen), respect_cap=False)
+    if len(chosen) < budget:
+        take(cn_pool + intl_pool, budget - len(chosen), respect_cap=False)
 
     chosen.sort(key=lambda row: row.get("published_at") or "", reverse=True)
+
+    if headline_conference:
+        chosen.insert(0, headline_conference)
+
     return chosen[:total]
 
 
@@ -109,6 +128,8 @@ def main():
     parser.add_argument("--skip-domestic", action="store_true", help="只跑 PubMed 通道")
     parser.add_argument("--local", action="store_true",
                         help="本机运行：额外启用搜狗微信通道（云端会被验证码拦）")
+    parser.add_argument("--domestic-only", action="store_true",
+                        help="只跑国内通道（公众号/媒体），不查 PubMed，避免和云端重复")
     args = parser.parse_args()
 
     if args.local:
@@ -121,7 +142,11 @@ def main():
     before = db.article_count()
     print("库内现有 %d 条" % before)
 
-    candidates = fetch.fetch_candidates()
+    if args.domestic_only:
+        print("只跑国内通道，跳过 PubMed")
+        candidates = []
+    else:
+        candidates = fetch.fetch_candidates()
 
     # 国内媒体通道：失败不影响 PubMed 结果
     if not args.skip_domestic:
@@ -163,8 +188,9 @@ def main():
         print("  完成：%s" % draft["headline"])
 
     if not rows:
-        print("全部候选都没通过校验，本次不写库")
-        return 1
+        # 无合格素材是正常业务结果，不是运行故障；返回 0 避免触发失败告警邮件。
+        print("全部候选都没通过校验，本次不写库（正常结束）")
+        return 0
 
     if args.dry_run:
         print(json.dumps(rows, ensure_ascii=False, indent=2))

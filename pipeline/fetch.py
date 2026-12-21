@@ -11,6 +11,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -101,13 +102,32 @@ def log(message):
     sys.stderr.flush()
 
 
-def http_get(url, params):
+def http_get(url, params, attempts=4):
+    """NCBI 偶尔会吐 502/503，批量回填时中断一次就要重跑，这里退避重试。"""
     request = urllib.request.Request(
         url + "?" + urllib.parse.urlencode(params),
         headers={"User-Agent": UA},
     )
-    with urllib.request.urlopen(request, timeout=45) as response:
-        return response.read()
+
+    last = None
+    for index in range(attempts):
+        try:
+            with urllib.request.urlopen(request, timeout=45) as response:
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code in (429, 500, 502, 503, 504) and index < attempts - 1:
+                time.sleep(5 * (index + 1))
+                continue
+            raise
+        except Exception as exc:
+            last = exc
+            if index < attempts - 1:
+                time.sleep(5 * (index + 1))
+                continue
+            raise
+
+    raise last
 
 
 def term(site, function, months, origin=None):
@@ -119,12 +139,21 @@ def term(site, function, months, origin=None):
     return " AND ".join(parts)
 
 
-def esearch(search_term, retmax):
-    payload = http_get(ESEARCH, {
-        "db": "pubmed", "term": search_term, "retmax": retmax,
-        "retmode": "json", "sort": "date", "tool": TOOL,
-    })
-    return json.loads(payload.decode("utf-8")).get("esearchresult", {}).get("idlist", []) or []
+def esearch(search_term, retmax, attempts=3):
+    """NCBI 对请求频率有限制，并发或连续跑时容易被拒，退避重试几次。"""
+    last = None
+    for index in range(attempts):
+        try:
+            payload = http_get(ESEARCH, {
+                "db": "pubmed", "term": search_term, "retmax": retmax,
+                "retmode": "json", "sort": "date", "tool": TOOL,
+            })
+            return json.loads(payload.decode("utf-8")).get("esearchresult", {}).get("idlist", []) or []
+        except Exception as exc:
+            last = exc
+            if index < attempts - 1:
+                time.sleep(4 * (index + 1))
+    raise last
 
 
 def efetch(pmids):

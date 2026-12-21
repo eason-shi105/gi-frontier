@@ -387,7 +387,8 @@ def sogou_items(per_query=10, max_age_days=60, pause=10.0):
 
 # ---------------------------------------------------------------- 公共
 
-def make_record(source_id, title, body, url, source, blob, published_at=None):
+def make_record(source_id, title, body, url, source, blob, published_at=None,
+                source_type=None):
     return {
         "source_id": source_id,
         "category": category_of(blob),
@@ -399,7 +400,8 @@ def make_record(source_id, title, body, url, source, blob, published_at=None):
         "pmid": "",
         "source_url": url,
         "published_at": published_at or date.today().isoformat(),
-        "source_type": source_type_of(title),
+        # 学会官网来的直接标会议，其余按标题猜
+        "source_type": source_type or source_type_of(title),
         "region": "cn",
         "tags": tags_of(blob),
         "is_news": True,
@@ -407,9 +409,12 @@ def make_record(source_id, title, body, url, source, blob, published_at=None):
 
 
 def fetch_domestic():
-    """三路都试，合并去重。任一路失败不影响其他路。"""
+    """四路都试，合并去重。任一路失败不影响其他路。"""
+    # 局部导入：society 依赖本模块的工具函数，放顶部会循环引用
+    from . import society
+
     rows = []
-    for collector in (sogou_items, medsci_items, google_items):
+    for collector in (sogou_items, medsci_items, society.society_items, google_items):
         try:
             rows.extend(collector())
         except Exception as exc:

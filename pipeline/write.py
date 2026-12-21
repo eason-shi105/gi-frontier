@@ -32,10 +32,13 @@ TEMPLATE = """请根据下面这篇论文素材，写一条中文资讯。
    不要用「某研究发表于某期刊」这种句式。
 2. digest：150 到 400 字，2 到 4 段，段与段之间用两个换行分隔。
    按顺序讲清：做了什么、样本与方法、关键结果（带具体数字）、局限或边界条件。
+   摘要里有数字的地方，digest 正文必须原样写出来（例如样本量、随访时长、
+   发生率、OR/RR/HR、P 值等）；至少出现一个来自摘要的阿拉伯数字。
 3. 减重类研究普遍样本小、随访短，必须写出代价与局限，不能只写减重幅度。
 4. impact：一句话，说明这条进展对临床实践意味着什么。要有判断，不要写空话套话。
 5. key_points：3 到 5 条要点，每条带关键数字，用中文分号「；」连成一行。
 6. 所有数字必须来自上面的摘要，不得推测、不得编造；摘要里没有的数字宁可不写。
+   摘要几乎总含样本量、随访时长或效应量数字，务必把它们写进 digest 与 key_points。
 7. 不写食管癌、不写基础机制研究、不写与该分类无关的内容。
 
 只输出 JSON，格式如下，不要加解释、不要加代码块标记：
@@ -169,12 +172,13 @@ def write_one(candidate):
         {"role": "user", "content": prompt},
     ]
 
-    for attempt in range(2):
+    max_attempts = 3
+    for attempt in range(max_attempts):
         raw = _chat(messages)
         try:
             draft = _parse(raw)
         except Exception:
-            if attempt == 0:
+            if attempt < max_attempts - 1:
                 messages = messages[:2] + [
                     {"role": "assistant", "content": raw[:400]},
                     {"role": "user", "content": "这不是合法 JSON。请只输出 JSON 对象本身。"},
@@ -191,7 +195,7 @@ def write_one(candidate):
                 "key_points": draft["key_points"].strip(),
             }, None
 
-        if attempt == 0:
+        if attempt < max_attempts - 1:
             messages = messages[:2] + [
                 {"role": "assistant", "content": raw[:1200]},
                 {"role": "user", "content": RETRY_NOTE.format(issues="\n".join("- " + i for i in issues))},
