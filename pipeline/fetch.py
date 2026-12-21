@@ -285,6 +285,10 @@ def normalize(xml_bytes, family, force_region=None):
 
         if family == "gi":
             title_l = title.lower()
+            # 袖状胃 / 减重手术虽含 gastrectomy，但属减重代谢外科，不归胃癌
+            if any(k in title_l for k in ("sleeve gastrectomy", "bariatric", "metabolic surgery",
+                                          "gastric bypass", "roux-en-y", "obesity")):
+                continue
             if any(k in title_l for k in ("gastrectomy", "gastric resection", "gastric cancer")):
                 category = "gastric"
             elif any(k in title_l for k in ("rectal", "colorectal", "colon", "anorectal")):
