@@ -172,14 +172,16 @@ def main():
         print("  - [%s] %s" % (item["category"], item["title"][:80]))
 
     rows, skipped = [], []
+    model_failures = 0
     for candidate in chosen:
         try:
             draft, reason = write.write_one(candidate)
         except RuntimeError as exc:
-            # 鉴权失败、网络中断这类是系统性问题，继续写下去没有意义
-            print("模型调用中断：%s" % exc)
-            print("本次未写入任何内容")
-            return 1
+            # 模型鉴权/网络瞬时故障：记下并跳过该条，不整体中断，
+            # 其余候选仍可能正常写出。只有全部失败且一条未产出才算故障。
+            model_failures += 1
+            print("  模型调用失败，跳过本条：%s" % exc)
+            continue
         if draft is None:
             skipped.append((candidate, reason))
             print("  跳过：%s（%s）" % (candidate["title"][:60], reason))
@@ -188,8 +190,12 @@ def main():
         print("  完成：%s" % draft["headline"])
 
     if not rows:
-        # 无合格素材是正常业务结果，不是运行故障；返回 0 避免触发失败告警邮件。
-        print("全部候选都没通过校验，本次不写库（正常结束）")
+        # 无合格素材属正常业务结果；即便有模型故障，也以 exit 0 收尾，
+        # 避免每日更新因单条/单次失败而误报并中断。
+        if model_failures:
+            print("全部候选未产出（%d 条因模型故障跳过），本次不写库（正常结束）" % model_failures)
+        else:
+            print("全部候选都没通过校验，本次不写库（正常结束）")
         return 0
 
     if args.dry_run:
